@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ball Control · Basketball</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: gym-floor coach, loud and quick
+   IDEA: a scoreboard over the live camera, like a smart-ball trainer
+   PICTURE: your own video with rings, lines and targets drawn on it
+   COLOUR/TYPE: night gym #121014, basketball orange #ff7a1a, hardwood; Oswald + Inter
+   LAYOUT: full-screen camera, HUD on top, drill cards on the menu */
+:root{--bg:#121014;--panel:#1d1a1f;--ink:#f6efe6;--mute:#b3a596;--or:#ff7a1a;--wood:#c98a4b;--good:#3ddc84;--bad:#ff5a4d}
+*{box-sizing:border-box;margin:0;min-width:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.screen{position:fixed;inset:0;display:none;padding:max(18px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.screen.on{display:block}
+#menu,#done{overflow:auto;background:linear-gradient(180deg,rgba(18,16,20,.94),rgba(30,20,14,.97))}
+.wrap{max-width:980px;margin:0 auto}
+header{display:flex;gap:18px;align-items:center;margin:6px 0 18px}
+header svg{flex:none;width:clamp(64px,12vw,96px);height:auto}
+h1{font:700 clamp(38px,7vw,56px)/1 Oswald,Impact,sans-serif}
+.sub{color:var(--mute);max-width:60ch;margin-top:6px}
+.drills{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+.card{appearance:none;border:0;text-align:left;color:var(--ink);cursor:pointer;padding:18px 16px 16px;border-radius:14px;background:linear-gradient(160deg,#2a2226,#1b1719);box-shadow:inset 0 -4px 0 var(--wood),0 6px 18px rgba(0,0,0,.35);min-height:150px;display:flex;flex-direction:column;gap:6px;font:inherit}
+.card:hover,.card:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+.card b{font:700 26px/1.05 Oswald,Impact,sans-serif}
+.card span{color:var(--mute);font-size:15px;flex:1}
+.card small{font-size:13px;color:var(--or);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}
+.b{text-decoration:none;display:inline-flex;align-items:center;appearance:none;border:1px solid #4a3d36;background:#241e21;color:var(--ink);font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:999px;cursor:pointer}
+.b.hot{background:var(--or);border-color:var(--or);color:#1a0d04}
+.b:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+.chk{display:flex;gap:8px;align-items:center;min-height:44px;color:var(--mute);font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--or)}
+.tips{margin-top:20px;color:var(--mute);font-size:14px;display:grid;gap:4px}
+.err{color:var(--bad);margin-top:12px;font-weight:600;min-height:1em}
+#hud,#calib{pointer-events:none}
+#hud .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.score{font:700 clamp(56px,13vw,110px)/.9 Oswald,Impact,sans-serif;text-shadow:0 3px 14px rgba(0,0,0,.6)}
+.lbl{font:600 14px Inter,sans-serif;color:var(--ink);text-shadow:0 1px 6px #000}
+.clock{font:700 clamp(32px,7vw,56px)/1 Oswald,Impact,sans-serif;text-align:right;text-shadow:0 3px 14px rgba(0,0,0,.6)}
+#quit{pointer-events:auto;margin-top:8px}
+#big{position:fixed;inset:0;display:grid;place-items:center;font:700 clamp(90px,26vw,220px)/1 Oswald,Impact,sans-serif;color:var(--or);text-shadow:0 6px 30px rgba(0,0,0,.7);pointer-events:none}
+#warn{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(0,0,0,.7);padding:10px 16px;border-radius:999px;font-weight:600;display:none;white-space:nowrap}
+#calib .panel{pointer-events:auto;position:fixed;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom));width:min(560px,calc(100% - 24px));background:rgba(20,17,19,.9);border-radius:16px;padding:16px;display:grid;gap:10px}
+#calib h2,#done h2{font:700 26px/1.1 Oswald,Impact,sans-serif}
+#calib p{color:var(--mute);font-size:15px}
+input[type=range]{width:100%;accent-color:var(--or);height:32px}
+#done .wrap{max-width:520px;text-align:center;padding-top:8vh}
+#dScore{font:700 clamp(96px,26vw,170px)/1 Oswald,Impact,sans-serif;color:var(--or)}
+#dBest{font-weight:600;font-size:18px}
+#dMore{color:var(--mute);margin-top:4px}
+#done .row{justify-content:center}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="menu" class="screen on"><div class="wrap">
+  <header>
+    <svg viewBox="0 0 100 100" aria-hidden="true"><ellipse cx="50" cy="94" rx="30" ry="4" fill="#000" opacity=".4"/><circle cx="50" cy="48" r="42" fill="#ff7a1a"/><circle cx="50" cy="48" r="42" fill="url(#sh)"/><g fill="none" stroke="#2a1306" stroke-width="3"><path d="M8 48h84M50 6v84"/><path d="M20 18c14 12 14 48 0 60M80 18c-14 12-14 48 0 60"/></g><defs><radialGradient id="sh" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient></defs></svg>
+    <div><h1>Hoop Handles</h1><p class="sub">Camera dribble drills. Prop the phone on the floor against a wall, step back about 6 feet, and keep the ball in frame.</p></div>
+  </header>
+  <div class="drills" id="drills"></div>
+  <div class="row">
+    <a class="b" href="./">All sports</a>
+    <button class="b" id="calibBtn">Calibrate ball color</button>
+    <button class="b" id="flipBtn">Camera: front</button>
+    <label class="chk"><input type="checkbox" id="demoChk"> Demo with finger (no camera)</label>
+  </div>
+  <p class="err" id="err"></p>
+  <div class="tips">
+    <div>Calibrate once in the room you'll play in. Lighting changes the ball's color a lot.</div>
+    <div>Avoid orange or brown stuff behind you (doors, cabinets, shirts). Use “Calibrate” to see what the camera is tracking.</div>
+    <div>Landscape works best: you'll fit both hands and the floor in the shot.</div>
+  </div>
+</div></div>
+
+<div id="hud" class="screen">
+  <div class="top">
+    <div><div class="score" id="hScore">0</div><div class="lbl" id="hName"></div><div class="lbl" id="hStreak"></div></div>
+    <div><div class="clock" id="hTime"></div><div class="lbl" id="hPace" style="text-align:right"></div><div style="text-align:right"><button class="b" id="quit">End</button></div></div>
+  </div>
+</div>
+<div id="big"></div>
+<div id="warn">Can't see the ball</div>
+
+<div id="calib" class="screen"><div class="panel">
+  <h2>Tap your ball</h2>
+  <p>Hold the ball up and tap it on screen. Orange dots show what's being tracked; you want dots on the ball and nowhere else.</p>
+  <label class="lbl" for="tol">Color range</label>
+  <input type="range" id="tol" min="5" max="35" step="1">
+  <div class="row" style="margin-top:0"><button class="b" id="resetCol">Reset to orange</button><button class="b hot" id="calibDone">Done</button></div>
+</div></div>
+
+<div id="done" class="screen"><div class="wrap">
+  <h2 id="dName"></h2>
+  <div id="dScore">0</div>
+  <div id="dBest"></div>
+  <div id="dMore"></div>
+  <div class="row"><button class="b hot" id="again">Go again</button><button class="b" id="toMenu">Drills</button></div>
+</div></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const cv = $('#view'), ctx = cv.getContext('2d');
+const video = document.createElement('video');
+video.muted = true; video.playsInline = true; video.setAttribute('playsinline', '');
+const pc = document.createElement('canvas'), px = pc.getContext('2d', {willReadFrequently: true});
+const mc = document.createElement('canvas'), mx2 = mc.getContext('2d');
+let W = 0, H = 0;
+function resize(){ const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W*d; cv.height = H*d; ctx.setTransform(d,0,0,d,0,0); }
+addEventListener('resize', resize); resize();
+
+const DRILLS = {
+  pound:   {name:'Pound it',    time:30, desc:'Hard, fast dribbles. Every bounce counts.'},
+  cross:   {name:'Crossover',   time:30, desc:'Bounce on one side, then the other. Only switches score.'},
+  targets: {name:'Target hunt', time:45, desc:'Dribble the ball through each glowing ring.'},
+  low:     {name:'Stay low',    time:30, desc:'Keep the whole dribble under the line. Drag to move it.'}
+};
+const DEF = {hue:20, hTol:14, sMin:.42, vMin:.25};
+let S = {...DEF, facing:'user'};
+try { Object.assign(S, JSON.parse(localStorage.getItem('hh-set') || '{}')); } catch(e) {}
+let best = {};
+try { best = JSON.parse(localStorage.getItem('hh-best') || '{}'); } catch(e) {}
+const save = () => { try { localStorage.setItem('hh-set', JSON.stringify(S)); localStorage.setItem('hh-best', JSON.stringify(best)); } catch(e) {} };
+
+let stream = null, demo = false, mode = 'menu', ball = null, lost = 99, ptr = null, G = {}, trail = [];
+const T = {prevY:0, dir:0, topY:0, lowY:0, lowX:0, lastB:0};
+
+/* ---------- screens ---------- */
+function show(id){ for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); $('#warn').style.display = 'none'; }
+function renderMenu(){
+  $('#drills').innerHTML = Object.entries(DRILLS).map(([k,d]) =>
+    `<button class="card" data-k="${k}"><b>${d.name}</b><span>${d.desc}</span><small>${d.time} sec${best[k] ? ' · Best ' + best[k] : ''}</small></button>`).join('');
+  $('#flipBtn').textContent = 'Camera: ' + (S.facing === 'user' ? 'front' : 'back');
+}
+renderMenu();
+const big = t => { $('#big').textContent = t; };
+
+/* ---------- audio ---------- */
+let ac = null;
+function initAudio(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume && ac.resume(); } catch(e) {} }
+function beep(f=660, d=.08, type='sine', v=.15){
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .02);
+}
+
+/* ---------- camera ---------- */
+async function startCam(){
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser has no camera access here.');
+  stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:S.facing, width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:60}}});
+  video.srcObject = stream; await video.play();
+}
+const mirror = () => S.facing === 'user' && !demo;
+function fit(){ const vw = video.videoWidth || 16, vh = video.videoHeight || 9, s = Math.max(W/vw, H/vh); return {vw, vh, s, dx:(W - vw*s)/2, dy:(H - vh*s)/2}; }
+function v2s(x, y, f){ let sx = f.dx + x*f.s; if (mirror()) sx = W - sx; return [sx, f.dy + y*f.s]; }
+function s2v(sx, sy, f){ if (mirror()) sx = W - sx; return [(sx - f.dx)/f.s, (sy - f.dy)/f.s]; }
+function hsv(r, g, b){
+  r/=255; g/=255; b/=255;
+  const mx = Math.max(r,g,b), mn = Math.min(r,g,b), c = mx - mn;
+  let h = 0;
+  if (c) { h = mx === r ? ((g-b)/c) % 6 : mx === g ? (b-r)/c + 2 : (r-g)/c + 4; h *= 60; if (h < 0) h += 360; }
+  return [h, mx ? c/mx : 0, mx];
+}
+
+/* ---------- ball detection: color mask + largest round blob ---------- */
+let mask = new Uint8Array(0), lab = new Int32Array(0), q = new Int32Array(0), mimg = null;
+function detect(wantMask){
+  const f = fit(), PW = 160, PH = Math.max(1, Math.round(PW * f.vh / f.vw)), n = PW*PH;
+  if (pc.width !== PW || pc.height !== PH) { pc.width = mc.width = PW; pc.height = mc.height = PH; mask = new Uint8Array(n); lab = new Int32Array(n); q = new Int32Array(n); mimg = mx2.createImageData(PW, PH); }
+  px.drawImage(video, 0, 0, PW, PH);
+  const d = px.getImageData(0, 0, PW, PH).data;
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const [h, s, v] = hsv(d[j], d[j+1], d[j+2]);
+    let dh = Math.abs(h - S.hue); if (dh > 180) dh = 360 - dh;
+    mask[i] = (v >= S.vMin && s >= S.sMin && dh <= S.hTol) ? 1 : 0;
+  }
+  lab.fill(0);
+  let id = 0, bs = 0, B = null;
+  for (let i = 0; i < n; i++) {
+    if (!mask[i] || lab[i]) continue;
+    id++; let qh = 0, qt = 0; q[qt++] = i; lab[i] = id;
+    let a = 0, sx = 0, sy = 0, x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
+    while (qh < qt) {
+      const k = q[qh++], x = k % PW, y = (k / PW) | 0;
+      a++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      const nb = [x > 0 ? k-1 : -1, x < PW-1 ? k+1 : -1, y > 0 ? k-PW : -1, y < PH-1 ? k+PW : -1];
+      for (const m of nb) if (m >= 0 && mask[m] && !lab[m]) { lab[m] = id; q[qt++] = m; }
+    }
+    if (a < 6) continue;
+    const bw = x1-x0+1, bh = y1-y0+1, aspect = Math.min(bw,bh)/Math.max(bw,bh), fill = a/(bw*bh);
+    let sc = a * (.4 + aspect) * (fill > .45 ? 1 : .5);
+    const cx = (sx/a + .5) * f.vw/PW, cy = (sy/a + .5) * f.vh/PH;
+    if (ball) { const [bx, by] = v2s(cx, cy, f); sc /= 1 + Math.hypot(bx - ball.x, by - ball.y) / Math.max(W, H) * 3; }
+    if (sc > bs) { bs = sc; B = {cx, cy, r: Math.max(bw, bh)/2 * f.vw/PW}; }
+  }
+  if (wantMask && mimg) {
+    const o = mimg.data;
+    for (let i = 0, j = 0; i < n; i++, j += 4) { o[j] = 255; o[j+1] = 122; o[j+2] = 26; o[j+3] = mask[i] ? 200 : 0; }
+    mx2.putImageData(mimg, 0, 0);
+  }
+  if (!B) return null;
+  const [x, y] = v2s(B.cx, B.cy, f);
+  return {x, y, r: B.r * f.s};
+}
+function sampleAt(sx, sy){
+  const f = fit(); if (!pc.width) return;
+  const [vx, vy] = s2v(sx, sy, f);
+  const cx = Math.round(vx * pc.width / f.vw), cy = Math.round(vy * pc.height / f.vh);
+  px.drawImage(video, 0, 0, pc.width, pc.height);
+  const d = px.getImageData(Math.max(0, cx-2), Math.max(0, cy-2), 5, 5).data;
+  let r = 0, g = 0, b = 0, c = 0;
+  for (let j = 0; j < d.length; j += 4) { r += d[j]; g += d[j+1]; b += d[j+2]; c++; }
+  const [h, s, v] = hsv(r/c, g/c, b/c);
+  if (s < .15) { big(''); flash('That looks gray. Tap the ball itself.'); return; }
+  S.hue = h; S.sMin = Math.max(.2, s*.55); S.vMin = Math.max(.12, v*.45); save(); beep(880, .1);
+  flash('Locked in');
+}
+let flashT = 0, flashMsg = '';
+function flash(m){ flashMsg = m; flashT = performance.now() + 1400; }
+
+/* ---------- bounce tracking ---------- */
+function track(p, now){
+  if (!p) { if (++lost > 8) { ball = null; T.dir = 0; trail = []; } return; }
+  const fresh = !ball; lost = 0;
+  if (fresh) { ball = {...p}; T.prevY = p.y; T.topY = p.y; T.dir = 0; }
+  else { ball.x += (p.x - ball.x) * .7; ball.y += (p.y - ball.y) * .7; ball.r += (p.r - ball.r) * .3; }
+  trail.push([ball.x, ball.y]); if (trail.length > 12) trail.shift();
+  const vy = ball.y - T.prevY, thr = H * .004; T.prevY = ball.y;
+  T.topY = Math.min(T.topY, ball.y);
+  if (vy > thr && T.dir !== 1) { T.dir = 1; T.lowY = ball.y; T.lowX = ball.x; }
+  if (T.dir === 1 && ball.y >= T.lowY) { T.lowY = ball.y; T.lowX = ball.x; }
+  if (vy < -thr && T.dir === 1) {
+    if (T.lowY - T.topY > H * .04 && now - T.lastB > 110) { T.lastB = now; bounce(T.lowX, T.lowY, T.topY, now); }
+    T.dir = -1; T.topY = ball.y;
+  }
+}
+function add(x, y){
+  G.score++; G.streak++; G.bestStreak = Math.max(G.bestStreak, G.streak);
+  beep(520 + Math.min(G.streak, 30) * 14, .07, 'triangle', .14);
+  G.fl.push({x, y, t:performance.now(), txt:'+1', c:'#fff'});
+  if (G.streak % 10 === 0) G.fl.push({x:W/2, y:H*.4, t:performance.now(), txt:G.streak + ' in a row', c:'#ff7a1a', big:1});
+}
+function miss(x, y, txt){ G.streak = 0; beep(190, .14, 'square', .06); G.fl.push({x, y, t:performance.now(), txt, c:'#ff5a4d'}); }
+function bounce(x, y, top, now){
+  if (mode !== 'play') return;
+  G.pu.push({x, y, t:now}); G.times.push(now);
+  const k = G.drill;
+  if (k === 'pound') add(x, y);
+  else if (k === 'cross') {
+    const band = W * .05, side = x < W/2 - band ? 'L' : x > W/2 + band ? 'R' : null;
+    if (!side) return;
+    if (side !== G.side) { if (G.side) add(x, y); G.side = side; }
+    else miss(x, y, 'Switch');
+  }
+  else if (k === 'low') { if (top > G.lineY) add(x, y); else miss(x, y, 'Too high'); }
+}
+function spawn(){
+  const r = Math.min(W, H) * .09; let t, tries = 0;
+  do { t = {x: W*.12 + Math.random()*W*.76, y: H*.45 + Math.random()*H*.43, r, born:performance.now()}; }
+  while (G.target && Math.hypot(t.x - G.target.x, t.y - G.target.y) < W*.3 && ++tries < 30);
+  G.target = t;
+}
+
+/* ---------- game flow ---------- */
+async function startDrill(k){
+  initAudio(); $('#err').textContent = '';
+  if (!demo && !stream) {
+    try { await startCam(); }
+    catch(e) { $('#err').textContent = 'Camera blocked: ' + (e.message || e.name) + '. Allow camera access, open this page over https, or tick Demo to try it with your finger.'; return; }
+  }
+  G = {drill:k, score:0, streak:0, bestStreak:0, side:null, repeat:0, lineY:G.lineY || H*.55, target:null, times:[], fl:[], pu:[], countEnd:performance.now() + 3000, last:4};
+  if (k === 'targets') spawn();
+  $('#hName').textContent = DRILLS[k].name;
+  mode = 'count'; show('hud');
+  try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch(e) {}
+}
+function finish(){
+  mode = 'done'; big('');
+  const k = G.drill, prev = best[k] || 0, nb = G.score > prev;
+  if (nb) { best[k] = G.score; save(); }
+  $('#dName').textContent = DRILLS[k].name;
+  $('#dScore').textContent = G.score;
+  $('#dBest').textContent = nb && prev ? 'New best! Old best was ' + prev : nb ? 'First score on the board' : 'Best: ' + prev;
+  const per = (G.score / DRILLS[k].time).toFixed(1);
+  $('#dMore').textContent = 'Longest streak ' + G.bestStreak + ' · ' + per + ' per second';
+  [660, 880, 1100].forEach((f, i) => setTimeout(() => beep(f, .15, 'triangle'), i*120));
+  show('done'); renderMenu();
+}
+
+/* ---------- drawing ---------- */
+function drawBg(){
+  ctx.fillStyle = '#121014'; ctx.fillRect(0, 0, W, H);
+  if (!demo && stream && video.readyState >= 2) {
+    const f = fit(); ctx.save();
+    if (mirror()) { ctx.translate(W, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(video, f.dx, f.dy, f.vw*f.s, f.vh*f.s); ctx.restore();
+    ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fillRect(0, 0, W, H);
+  } else {
+    const g = ctx.createLinearGradient(0, H*.5, 0, H);
+    g.addColorStop(0, '#1d1a1f'); g.addColorStop(1, '#6b4426'); ctx.fillStyle = g; ctx.fillRect(0, H*.5, W, H*.5);
+    ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(W/2, H*.98, W*.35, H*.18, 0, Math.PI, 0); ctx.stroke();
+    if (demo && mode !== 'menu') { ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.font = '600 15px Inter,sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Demo: drag your finger up and down like a dribble', W/2, H - 24); }
+  }
+}
+function drawMask(){
+  const f = fit(); ctx.save(); ctx.imageSmoothingEnabled = false;
+  if (mirror()) { ctx.translate(W, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(mc, f.dx, f.dy, f.vw*f.s, f.vh*f.s); ctx.restore();
+}
+function drawOverlay(now){
+  if (mode === 'count' || mode === 'play') {
+    ctx.lineWidth = 3;
+    if (G.drill === 'cross') {
+      ctx.setLineDash([10, 12]); ctx.strokeStyle = 'rgba(255,255,255,.55)';
+      ctx.beginPath(); ctx.moveTo(W/2, H*.25); ctx.lineTo(W/2, H); ctx.stroke(); ctx.setLineDash([]);
+      for (const [s, x] of [['L', W*.25], ['R', W*.75]]) {
+        ctx.fillStyle = G.side && G.side !== s ? 'rgba(255,122,26,.22)' : 'rgba(255,255,255,.05)';
+        ctx.fillRect(s === 'L' ? 0 : W/2 + W*.05, H*.25, W/2 - W*.05, H*.75);
+      }
+    }
+    if (G.drill === 'low') {
+      ctx.strokeStyle = '#ff7a1a'; ctx.beginPath(); ctx.moveTo(0, G.lineY); ctx.lineTo(W, G.lineY); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,122,26,.12)'; ctx.fillRect(0, G.lineY, W, H - G.lineY);
+      ctx.fillStyle = '#fff'; ctx.font = '600 14px Inter,sans-serif'; ctx.textAlign = 'left'; ctx.fillText('Stay under the line · drag to move it', 14, G.lineY - 10);
+    }
+    if (G.drill === 'targets' && G.target) {
+      const t = G.target, p = 1 + Math.sin(now/180) * .06;
+      ctx.strokeStyle = '#ff7a1a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(t.x, t.y, t.r*p, 0, 7); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,122,26,.18)'; ctx.fill();
+    }
+  }
+  if (trail.length > 1) {
+    ctx.lineCap = 'round';
+    for (let i = 1; i < trail.length; i++) { ctx.strokeStyle = `rgba(255,122,26,${i/trail.length*.6})`; ctx.lineWidth = 2 + i; ctx.beginPath(); ctx.moveTo(...trail[i-1]); ctx.lineTo(...trail[i]); ctx.stroke(); }
+  }
+  if (ball && mode !== 'menu') { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(ball.x, ball.y, Math.max(14, ball.r), 0, 7); ctx.stroke(); }
+  if (G.pu) G.pu = G.pu.filter(p => { const a = (now - p.t)/400; if (a > 1) return false; ctx.strokeStyle = `rgba(255,255,255,${1-a})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(p.x, p.y, 20 + a*60, 6 + a*16, 0, 0, 7); ctx.stroke(); return true; });
+  if (G.fl) G.fl = G.fl.filter(f => { const a = (now - f.t)/800; if (a > 1) return false; ctx.globalAlpha = 1 - a; ctx.fillStyle = f.c; ctx.textAlign = 'center'; ctx.font = `700 ${f.big ? 52 : 30}px Oswald,Impact,sans-serif`; ctx.fillText(f.txt, f.x, f.y - 30 - a*50); ctx.globalAlpha = 1; return true; });
+  if (now < flashT) { ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 34px Oswald,Impact,sans-serif'; ctx.fillText(flashMsg, W/2, H*.3); }
+}
+let lastHud = '';
+function hud(now){
+  if (mode !== 'count' && mode !== 'play') return;
+  const left = mode === 'play' ? Math.max(0, Math.ceil((G.end - now)/1000)) : DRILLS[G.drill].time;
+  G.times = G.times.filter(t => now - t < 3000);
+  const pace = G.drill === 'pound' && mode === 'play' ? (G.times.length/3).toFixed(1) + ' per sec' : '';
+  const k = G.score + '|' + left + '|' + G.streak + '|' + pace;
+  if (k !== lastHud) {
+    lastHud = k; $('#hScore').textContent = G.score; $('#hTime').textContent = left + 's';
+    $('#hStreak').textContent = G.streak > 1 ? 'Streak ' + G.streak : ''; $('#hPace').textContent = pace;
+  }
+  $('#warn').style.display = mode === 'play' && !ball && !demo ? 'block' : 'none';
+}
+
+/* ---------- main loop ---------- */
+function loop(now){
+  requestAnimationFrame(loop);
+  drawBg();
+  let p = null;
+  if (demo) p = ptr ? {x:ptr.x, y:ptr.y, r:Math.min(W, H)*.05} : null;
+  else if (stream && video.readyState >= 2 && mode !== 'menu' && mode !== 'done') p = detect(mode === 'calib');
+  if (mode === 'calib' && !demo) drawMask();
+  track(p, now);
+  if (mode === 'count') {
+    const s = Math.ceil((G.countEnd - now)/1000);
+    if (s !== G.last) { G.last = s; if (s > 0) { big(s); beep(520, .1); } }
+    if (now >= G.countEnd) { mode = 'play'; G.end = now + DRILLS[G.drill].time*1000; big('GO'); beep(880, .2); setTimeout(() => { if ($('#big').textContent === 'GO') big(''); }, 500); }
+  }
+  if (mode === 'play') {
+    const t = G.target;
+    if (G.drill === 'targets' && t && ball && Math.hypot(ball.x - t.x, ball.y - t.y) < t.r + ball.r*.3) { add(t.x, t.y); G.pu.push({x:t.x, y:t.y, t:now}); spawn(); }
+    if (now >= G.end) finish();
+  }
+  drawOverlay(now); hud(now);
+}
+requestAnimationFrame(loop);
+
+/* ---------- input ---------- */
+function onPtr(e, down){
+  const x = e.clientX, y = e.clientY;
+  if (demo) { ptr = {x, y}; return; }
+  if (mode === 'calib' && down) sampleAt(x, y);
+  else if (mode === 'play' && G.drill === 'low') G.lineY = Math.max(H*.2, Math.min(H*.92, y));
+}
+cv.addEventListener('pointerdown', e => { try { cv.setPointerCapture(e.pointerId); } catch(_) {} onPtr(e, true); });
+cv.addEventListener('pointermove', e => { if (e.buttons || (demo && e.pointerType === 'mouse')) onPtr(e, false); });
+cv.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') ptr = null; });
+cv.addEventListener('pointerleave', () => { ptr = null; });
+
+$('#drills').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) startDrill(c.dataset.k); });
+$('#calibBtn').addEventListener('click', async () => {
+  initAudio(); $('#err').textContent = '';
+  if (demo) { $('#err').textContent = 'Turn off Demo to calibrate the camera.'; return; }
+  try { if (!stream) await startCam(); } catch(e) { $('#err').textContent = 'Camera blocked: ' + (e.message || e.name); return; }
+  $('#tol').value = S.hTol; G = {}; mode = 'calib'; show('calib');
+});
+$('#tol').addEventListener('input', e => { S.hTol = +e.target.value; save(); });
+$('#resetCol').addEventListener('click', () => { Object.assign(S, DEF); $('#tol').value = S.hTol; save(); flash('Back to basketball orange'); });
+$('#calibDone').addEventListener('click', () => { mode = 'menu'; show('menu'); });
+$('#flipBtn').addEventListener('click', async () => {
+  S.facing = S.facing === 'user' ? 'environment' : 'user'; save(); renderMenu();
+  if (stream) { try { await startCam(); } catch(e) { $('#err').textContent = 'Could not switch camera: ' + (e.message || e.name); } }
+});
+$('#demoChk').addEventListener('change', e => { demo = e.target.checked; ball = null; trail = []; });
+$('#quit').addEventListener('click', () => { mode = 'menu'; big(''); show('menu'); renderMenu(); });
+$('#again').addEventListener('click', () => startDrill(G.drill));
+$('#toMenu').addEventListener('click', () => { mode = 'menu'; show('menu'); });
+}
+</script>
+</body>
+</html>

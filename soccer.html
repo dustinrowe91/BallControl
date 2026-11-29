@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<link rel="icon" href="data:,">
+<title>Ball Control · Soccer</title>
+<style>
+:root{
+  --bg:#f4f6f8; --panel:rgba(255,255,255,.9); --panel-solid:#ffffff; --text:#0d1720; --muted:#5b6875;
+  --border:rgba(13,23,32,.15); --accent:#0a7cff; --accent-text:#fff; --good:#16a34a; --bad:#dc2626;
+  --chip:#e8edf2; --shadow:0 10px 40px rgba(0,0,0,.22); color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0b0f14; --panel:rgba(20,27,35,.86); --panel-solid:#151c25; --text:#eef3f8; --muted:#9aa8b6;
+    --border:rgba(255,255,255,.15); --accent:#3b9bff; --chip:#232d39; --good:#22c55e; --bad:#ef4444; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0b0f14; --panel:rgba(20,27,35,.86); --panel-solid:#151c25; --text:#eef3f8; --muted:#9aa8b6;
+  --border:rgba(255,255,255,.15); --accent:#3b9bff; --chip:#232d39; --good:#22c55e; --bad:#ef4444; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden}
+body{
+  font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text);
+  -webkit-tap-highlight-color:transparent; touch-action:manipulation; user-select:none; -webkit-user-select:none;
+}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+
+/* ---------- Stage ---------- */
+#stage{position:fixed;inset:0;background:#000;overflow:hidden}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:0}
+#video.mirror{transform:scaleX(-1)}
+#layer{position:absolute;z-index:1;touch-action:none}
+#layer.calibrating{cursor:crosshair}
+#overlay,#maskCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#maskCanvas{image-rendering:pixelated;image-rendering:crisp-edges;opacity:.65;display:none}
+#zones{position:absolute;inset:0}
+
+.zone{
+  position:absolute;border:3px solid rgba(255,255,255,.85);background:rgba(10,124,255,.2);border-radius:14px;
+  display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;letter-spacing:.04em;
+  font-size:clamp(14px,3.6vmin,28px);text-shadow:0 1px 4px rgba(0,0,0,.8);pointer-events:none;
+  transition:background-color .15s,border-color .15s,box-shadow .15s;
+}
+.zone.line{border-radius:6px;background:rgba(255,200,0,.14);border-color:rgba(255,220,80,.7)}
+.zone.line::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;background:rgba(255,255,255,.9);transform:translateX(-50%)}
+.zone.hit{background:rgba(34,197,94,.6);border-color:#22c55e;box-shadow:0 0 24px rgba(34,197,94,.9)}
+.zone.miss{background:rgba(239,68,68,.5);border-color:#ef4444}
+.zone .handle{display:none;position:absolute;right:-17px;bottom:-17px;width:38px;height:38px;border-radius:50%;
+  background:var(--accent);border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.5);touch-action:none}
+body.editing .zone{pointer-events:auto;border-style:dashed;cursor:move;touch-action:none}
+body.editing .zone .handle{display:block;cursor:nwse-resize}
+
+/* ---------- Bars ---------- */
+#topbar{position:absolute;z-index:5;top:0;left:0;right:0;display:flex;flex-direction:column;gap:8px;
+  padding:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 10px) 8px calc(env(safe-area-inset-left) + 10px)}
+.row{display:flex;align-items:center;gap:8px}
+.spacer{flex:1}
+#status{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border-radius:999px;background:var(--panel);
+  border:1px solid var(--border);font-weight:700;font-size:15px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);min-width:0}
+#status .dot{width:12px;height:12px;border-radius:50%;background:#888;flex:none}
+#status.found .dot{background:var(--good);box-shadow:0 0 10px var(--good)}
+#status.lost .dot{background:var(--bad)}
+#status.nocal .dot{background:#f59e0b}
+#statusText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{width:50px;height:50px;flex:none;border-radius:14px;border:1px solid var(--border);background:var(--panel);
+  font-size:22px;display:grid;place-items:center;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.iconbtn:active,.btn:active,.chip:active{transform:scale(.96)}
+#drills{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+#drills::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:46px;padding:0 18px;border-radius:999px;border:1px solid var(--border);background:var(--panel);
+  font-weight:700;font-size:16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.chip.active{background:var(--accent);color:var(--accent-text);border-color:transparent}
+
+#bottombar{position:absolute;z-index:5;left:0;right:0;bottom:0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap;
+  padding:8px calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 10px)}
+.btn{min-height:58px;padding:0 22px;border-radius:16px;border:1px solid var(--border);background:var(--panel);
+  font-size:18px;font-weight:800;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.btn.primary{background:var(--accent);color:var(--accent-text);border-color:transparent}
+.btn.on{outline:3px solid var(--accent);outline-offset:1px}
+.btn.big{min-height:66px;font-size:22px;padding:0 30px}
+.btn.danger{color:var(--bad)}
+.btn.wide{width:100%}
+/* Bars must not swallow taps meant for the video: only their buttons are clickable */
+#topbar,#bottombar{pointer-events:none}
+#topbar>*,#topbar .row>*,#bottombar>*{pointer-events:auto}
+#topbar .spacer{pointer-events:none}
+/* While calibrating, get everything out of the way except the Cancel button */
+body.calibrating #topbar{display:none}
+body.calibrating #bottombar>*:not(#calBtn){display:none}
+body.calibrating #calBtn{position:fixed;top:calc(env(safe-area-inset-top) + 12px);right:calc(env(safe-area-inset-right) + 12px);z-index:6}
+body.calibrating #hint{top:calc(env(safe-area-inset-top) + 84px)}
+#calMark{position:absolute;z-index:4;width:44px;height:44px;margin:-22px 0 0 -22px;border:3px solid #fff;border-radius:50%;
+  box-shadow:0 0 0 2px rgba(0,0,0,.6);pointer-events:none;display:none}
+#calMark.show{display:block;animation:calmark .6s ease-out forwards}
+@keyframes calmark{0%{transform:scale(1.6);opacity:1}100%{transform:scale(.6);opacity:0}}
+.edit-only{display:none}
+body.editing .edit-only{display:inline-block}
+body.editing .hide-editing{display:none}
+
+#hint{position:absolute;z-index:4;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 128px);
+  background:rgba(0,0,0,.72);color:#fff;padding:12px 18px;border-radius:14px;font-weight:700;font-size:17px;text-align:center;
+  display:none;max-width:92vw;pointer-events:none}
+#hint.show{display:block}
+
+/* ---------- Session HUD ---------- */
+#hud{position:absolute;z-index:3;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);
+  display:none;text-align:center;color:#fff;background:rgba(0,0,0,.5);border-radius:28px;padding:4px 36px 12px;
+  pointer-events:none;min-width:min(78vw,420px)}
+body.session #hud{display:block}
+body.session #topbar,body.session #bottombar,body.session #hint{display:none}
+#hudDrill{font-size:clamp(14px,3vmin,22px);font-weight:700;opacity:.85;text-transform:uppercase;letter-spacing:.08em;margin-top:6px}
+#hudReps{font-size:clamp(96px,27vmin,280px);font-weight:900;line-height:.95;font-variant-numeric:tabular-nums}
+#hudReps.pop{animation:pop .22s ease-out}
+@keyframes pop{0%{transform:scale(1.18);color:#86efac}100%{transform:scale(1)}}
+#hudTime{font-size:clamp(32px,9vmin,84px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+#hudTime.low{color:#fca5a5}
+#hudSub{font-size:clamp(14px,3vmin,22px);font-weight:700;opacity:.9;margin-top:4px}
+#hudSub .lost{color:#fca5a5}
+#stopBtn{position:absolute;z-index:5;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 14px);display:none}
+body.session #stopBtn{display:block}
+
+#countdown{position:absolute;z-index:4;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;
+  color:#fff;font-weight:900;font-size:min(42vmin,340px);text-shadow:0 6px 30px rgba(0,0,0,.7)}
+#countdown.show{display:flex}
+#countdown span{animation:cd .9s ease-out}
+@keyframes cd{0%{transform:scale(1.4);opacity:0}25%{opacity:1}100%{transform:scale(.9);opacity:.9}}
+
+/* ---------- Toast ---------- */
+#toast{position:fixed;z-index:70;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%) translateY(20px);
+  background:var(--panel-solid);color:var(--text);border:1px solid var(--border);box-shadow:var(--shadow);padding:12px 18px;
+  border-radius:14px;font-weight:700;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;max-width:92vw;
+  display:flex;align-items:center;gap:10px}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.swatch{display:inline-block;width:24px;height:24px;border-radius:50%;border:2px solid var(--border);flex:none;vertical-align:middle}
+
+/* ---------- Modals ---------- */
+.modal{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:12px}
+.modal.open{display:flex}
+.card{background:var(--panel-solid);color:var(--text);border-radius:22px;width:min(580px,100%);max-height:calc(100dvh - 24px);
+  overflow:auto;padding:22px;box-shadow:var(--shadow);user-select:text;-webkit-user-select:text}
+.card h2{margin:0 0 6px;font-size:26px}
+.card h3{margin:20px 0 8px;font-size:18px}
+.card p{margin:8px 0}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.card ol{padding-left:22px;margin:8px 0}
+.card li{margin:6px 0}
+details summary{cursor:pointer;font-weight:800;font-size:17px;padding:8px 0}
+.actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+.actions .btn{flex:1}
+.error{display:none;background:color-mix(in srgb,var(--bad) 14%,transparent);border:1px solid var(--bad);color:var(--text);
+  border-radius:14px;padding:12px 14px;margin-top:14px;font-weight:600}
+.error.show{display:block}
+.note{background:var(--chip);border-radius:12px;padding:10px 12px;font-size:14px;margin-top:12px}
+
+.durations{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.durations .btn{min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:28px}
+.durations .btn small{font-size:13px;font-weight:600;opacity:.8}
+
+.stats3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.stat{background:var(--chip);border-radius:16px;padding:14px 8px;text-align:center}
+.stat b{display:block;font-size:clamp(30px,9vw,46px);line-height:1.05;font-variant-numeric:tabular-nums}
+.stat span{font-size:13px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.pbBanner{display:none;background:color-mix(in srgb,var(--good) 18%,transparent);border:1px solid var(--good);border-radius:14px;
+  padding:12px;text-align:center;font-weight:800;font-size:20px}
+.pbBanner.show{display:block}
+
+.field{margin:14px 0}
+.field label{display:flex;justify-content:space-between;font-weight:700;margin-bottom:4px}
+.field label output{color:var(--muted);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:36px;accent-color:var(--accent)}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700;margin:14px 0;min-height:44px}
+.toggle input{width:28px;height:28px;accent-color:var(--accent)}
+select{min-height:44px;border-radius:12px;border:1px solid var(--border);background:var(--chip);padding:0 12px}
+.calRow{display:flex;align-items:center;gap:12px;margin:10px 0}
+.calRow .swatch{width:36px;height:36px}
+
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--border)}
+th{color:var(--muted);font-weight:700}
+.empty{color:var(--muted);padding:10px 0}
+
+@media (max-width:440px){
+  .iconbtn{width:42px;height:42px;font-size:19px;border-radius:12px}
+  #topbar .row{gap:6px}
+  #status{padding:8px 10px;font-size:14px;gap:6px}
+}
+@media (max-height:500px){
+  #hint{top:calc(env(safe-area-inset-top) + 66px)}
+  .btn{min-height:50px}
+  #topbar{flex-direction:row;align-items:center}
+  #topbar .row:first-child{flex:none}
+  #drills{order:-1;flex:1}
+}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="video" autoplay playsinline muted></video>
+  <div id="layer">
+    <canvas id="maskCanvas"></canvas>
+    <div id="zones"></div>
+    <canvas id="overlay"></canvas>
+  </div>
+
+  <div id="hud" aria-live="polite">
+    <div id="hudDrill">Toe taps</div>
+    <div id="hudReps">0</div>
+    <div id="hudTime">1:00</div>
+    <div id="hudSub"></div>
+  </div>
+  <div id="countdown"></div>
+  <div id="hint"></div>
+  <div id="calMark"></div>
+
+  <div id="topbar">
+    <div class="row">
+      <div id="status" class="nocam"><span class="dot"></span><span id="statusText">Camera off</span></div>
+      <div class="spacer"></div>
+      <a class="iconbtn" href="./" aria-label="All sports" title="All sports" style="text-decoration:none;color:inherit">🏠</a>
+      <button class="iconbtn" id="flipBtn" aria-label="Switch camera" title="Switch camera">🔄</button>
+      <button class="iconbtn" id="muteBtn" aria-label="Mute" title="Mute">🔊</button>
+      <button class="iconbtn" id="statsBtn" aria-label="Records and history" title="Records">🏆</button>
+      <button class="iconbtn" id="settingsBtn" aria-label="Settings" title="Settings">⚙️</button>
+      <button class="iconbtn" id="helpBtn" aria-label="Setup help" title="Help">❔</button>
+    </div>
+    <div id="drills" role="tablist" aria-label="Drill"></div>
+  </div>
+
+  <div id="bottombar">
+    <button class="btn hide-editing" id="calBtn">🎯 Calibrate</button>
+    <button class="btn edit-only danger" id="resetZonesBtn">Reset</button>
+    <button class="btn" id="editBtn">✥ Targets</button>
+    <button class="btn primary big hide-editing" id="startBtn">▶ Start</button>
+  </div>
+
+  <button class="btn big" id="stopBtn">■ Stop</button>
+</div>
+
+<div id="toast" role="status"></div>
+
+<!-- Setup / help -->
+<div class="modal open" id="setupModal">
+  <div class="card">
+    <h2>⚽ Ball Drills</h2>
+    <p class="muted">Counts your footwork reps by tracking a brightly colored ball with your camera. Everything runs on this device; no video leaves it.</p>
+    <details id="setupDetails">
+      <summary>How to set up</summary>
+      <ol>
+        <li><b>Position the phone.</b> Put it on a stand on the floor, 1.5–2 m away, tilted down so your feet and the ball fill the lower part of the frame. Use the <b>front camera</b> so you can see the counter while you play.</li>
+        <li><b>Light the area.</b> Even, bright light works best. Avoid strong backlight such as a window behind you.</li>
+        <li><b>Use a distinct ball color.</b> Neon orange, green or pink works well, or wrap the ball in bright tape. Make sure that color isn't on your shoes, socks, the floor or the wall.</li>
+        <li><b>Calibrate.</b> Tap <b>🎯 Calibrate</b>, then tap the ball on screen. A green ring should follow it.</li>
+        <li><b>Place the targets.</b> Tap <b>✥ Targets</b>, then drag the zones to where the ball travels. Drag the blue dot to resize. Positions are saved for each drill.</li>
+        <li><b>Test, then start.</b> When no session is running, the targets still flash green on hits, so you can check the tracking. Then tap <b>▶ Start</b> and pick a duration.</li>
+      </ol>
+      <p class="muted small">If tracking is unreliable, open ⚙️ Settings and turn on <b>Show threshold mask</b> to see what the app detects as your ball.</p>
+    </details>
+    <div class="error" id="camError"></div>
+    <div class="note" id="storageNote" hidden>Storage isn't available here (private browsing?). The app still works, but your settings, targets and records reset when you close the page.</div>
+    <div class="actions">
+      <button class="btn primary big" id="startCamBtn">📷 Start camera</button>
+      <button class="btn big" id="closeSetupBtn" hidden>Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Duration -->
+<div class="modal" id="durModal">
+  <div class="card">
+    <h2 id="durTitle">Toe taps</h2>
+    <p class="muted" id="durDesc"></p>
+    <div class="durations" id="durations"></div>
+    <div class="actions"><button class="btn" data-close>Cancel</button></div>
+  </div>
+</div>
+
+<!-- Results -->
+<div class="modal" id="resultsModal">
+  <div class="card">
+    <h2 id="resTitle">Session complete</h2>
+    <div class="pbBanner" id="pbBanner">🏆 New personal best!</div>
+    <div class="stats3">
+      <div class="stat"><b id="resReps">0</b><span>Reps</span></div>
+      <div class="stat"><b id="resRpm">0</b><span>Reps / min</span></div>
+      <div class="stat"><b id="resStreak">0</b><span>Best streak</span></div>
+    </div>
+    <p class="muted small" id="resPb"></p>
+    <p class="muted small">A streak is consecutive reps with no wrong-order touch and no gap longer than 3 seconds.</p>
+    <div class="actions">
+      <button class="btn" id="resDoneBtn">Done</button>
+      <button class="btn primary" id="resAgainBtn">↻ Go again</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="modal" id="settingsModal">
+  <div class="card">
+    <h2>Settings</h2>
+    <h3>Ball color</h3>
+    <div class="calRow"><span class="swatch" id="calSwatch"></span><span id="calText" class="muted">Not calibrated</span></div>
+    <button class="btn wide" id="recalBtn">🎯 Calibrate ball color</button>
+
+    <h3>Tracking</h3>
+    <div class="field">
+      <label for="sens">Color sensitivity <output id="sensOut"></output></label>
+      <input type="range" id="sens" min="1" max="100" step="1">
+      <div class="muted small">Higher catches more of the ball in shadows, but also more background.</div>
+    </div>
+    <div class="field">
+      <label for="minBlob">Minimum blob size <output id="minBlobOut"></output></label>
+      <input type="range" id="minBlob" min="2" max="400" step="1">
+      <div class="muted small">Ignores color specks smaller than this, measured in pixels of the 160-px tracking image.</div>
+    </div>
+    <div class="field">
+      <label for="smooth">Smoothing <output id="smoothOut"></output></label>
+      <input type="range" id="smooth" min="0" max="90" step="1">
+      <div class="muted small">Higher means less jitter but slower response.</div>
+    </div>
+    <div class="field">
+      <label for="cooldown">Touch cooldown <output id="cooldownOut"></output></label>
+      <input type="range" id="cooldown" min="60" max="700" step="10">
+      <div class="muted small">Re-entering the same target within this time is ignored.</div>
+    </div>
+    <label class="toggle">Show threshold mask (debug) <input type="checkbox" id="debug"></label>
+
+    <h3>Display</h3>
+    <label class="toggle">Theme
+      <select id="theme"><option value="auto">Match device</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    </label>
+
+    <h3>Targets</h3>
+    <button class="btn wide danger" id="resetZonesBtn2">Reset targets for this drill</button>
+    <div class="actions"><button class="btn primary" data-close>Done</button></div>
+  </div>
+</div>
+
+<!-- Stats -->
+<div class="modal" id="statsModal">
+  <div class="card">
+    <h2>Records</h2>
+    <h3>Personal bests (reps)</h3>
+    <div id="pbTable"></div>
+    <h3>History</h3>
+    <div id="histTable"></div>
+    <div class="actions">
+      <button class="btn danger" id="clearHistBtn">Clear history &amp; records</button>
+      <button class="btn primary" data-close>Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s) => document.querySelector(s);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ============ Storage (safe wrapper) ============ */
+const store = (() => {
+  const mem = {};
+  const P = 'balldrills.v1.';
+  let ok = false;
+  try { const k = P + '__test'; localStorage.setItem(k, '1'); localStorage.removeItem(k); ok = true; } catch (e) { ok = false; }
+  return {
+    get ok() { return ok; },
+    get(key, def) {
+      try {
+        if (ok) { const v = localStorage.getItem(P + key); if (v !== null) return JSON.parse(v); }
+      } catch (e) {}
+      try { if (key in mem) return JSON.parse(mem[key]); } catch (e) {}
+      return def;
+    },
+    set(key, val) {
+      let s; try { s = JSON.stringify(val); } catch (e) { return; }
+      mem[key] = s;
+      if (!ok) return;
+      try { localStorage.setItem(P + key, s); } catch (e) { /* quota/blocked: keep in memory */ }
+    }
+  };
+})();
+
+/* ============ Drill definitions ============ */
+const DRILLS = {
+  toe: {
+    name: 'Toe taps', mode: 'alternate',
+    desc: 'Tap the ball into the left target, then the right. Each left → right pair is 1 rep. Hits must alternate.',
+    zones: [
+      { id: 'A', label: 'L', x: .28, y: .58, w: .18, h: .24 },
+      { id: 'B', label: 'R', x: .54, y: .58, w: .18, h: .24 }
+    ]
+  },
+  side: {
+    name: 'Side-to-side', mode: 'alternate',
+    desc: 'Inside-inside touches between two wide targets. Each left → right pair is 1 rep. Hits must alternate.',
+    zones: [
+      { id: 'A', label: 'L', x: .08, y: .58, w: .20, h: .26 },
+      { id: 'B', label: 'R', x: .72, y: .58, w: .20, h: .26 }
+    ]
+  },
+  inout: {
+    name: 'Inside-outside', mode: 'sequence', seq: ['O', 'C'],
+    desc: 'One foot: push the ball out to the OUT target, then bring it back to CENTER. Each out-and-back is 1 rep.',
+    zones: [
+      { id: 'C', label: 'CENTER', x: .40, y: .58, w: .20, h: .26 },
+      { id: 'O', label: 'OUT', x: .72, y: .58, w: .20, h: .26 }
+    ]
+  },
+  free: {
+    name: 'Free count', mode: 'cross',
+    desc: 'Every time the ball fully crosses the center band counts as 1 rep. Widen the band to ignore small wobbles.',
+    zones: [{ id: 'X', label: '', x: .47, y: 0, w: .06, h: 1, line: true }]
+  }
+};
+const DRILL_ORDER = ['toe', 'side', 'inout', 'free'];
+const DURATIONS = [30, 60, 90];
+const EXIT_MARGIN = 0.02;   // hysteresis when leaving a zone (normalized)
+const LOST_FRAMES = 5;      // frames without detection before "not found"
+const STREAK_GAP = 3000;    // ms between reps before a streak breaks
+
+/* ============ State ============ */
+const DEFAULTS = { sens: 45, minBlob: 20, smooth: 45, cooldown: 200, debug: false, muted: false, facing: 'user', theme: 'auto', drill: 'toe', duration: 60 };
+const S = Object.assign({}, DEFAULTS, sanitizeObj(store.get('settings', {})));
+if (!DRILLS[S.drill]) S.drill = 'toe';
+if (!DURATIONS.includes(S.duration)) S.duration = 60;
+let calib = store.get('calib', null);
+if (!calib || typeof calib.h !== 'number') calib = null;
+let targets = sanitizeObj(store.get('targets', {}));
+let pbs = sanitizeObj(store.get('pbs', {}));
+let history = store.get('history', []);
+if (!Array.isArray(history)) history = [];
+const firstVisit = !store.get('seenIntro', false);
+
+function sanitizeObj(o) { return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }
+function saveSettings() { store.set('settings', S); }
+
+let zones = [];                 // runtime zones for current drill
+let zoneEls = {};
+let rt = null;                  // runtime hit-detection state
+let appState = 'idle';          // idle | countdown | running | results
+let sess = null;
+let calibrating = false, editing = false;
+
+/* ============ Elements ============ */
+const stage = $('#stage'), video = $('#video'), layer = $('#layer'), zonesEl = $('#zones');
+const overlay = $('#overlay'), octx = overlay.getContext('2d');
+const maskCanvas = $('#maskCanvas'), mctx = maskCanvas.getContext('2d');
+const proc = document.createElement('canvas');
+const pctx = proc.getContext('2d', { willReadFrequently: true });
+
+/* ============ Audio ============ */
+let actx = null;
+function initAudio() {
+  try {
+    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+    if (actx && actx.state === 'suspended') actx.resume();
+  } catch (e) {}
+}
+function beep(freq = 880, dur = 0.08, vol = 0.25, type = 'sine') {
+  if (S.muted || !actx) return;
+  try {
+    const t = actx.currentTime;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t); o.stop(t + dur + 0.03);
+  } catch (e) {}
+}
+document.addEventListener('pointerdown', initAudio, { passive: true });
+
+/* ============ Toast / hint ============ */
+let toastT = null;
+function toast(html, ms = 2200) {
+  const el = $('#toast'); el.innerHTML = html; el.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms);
+}
+function setHint(text) { const h = $('#hint'); h.textContent = text || ''; h.classList.toggle('show', !!text); }
+
+/* ============ Modals ============ */
+function openModal(id) { $(id).classList.add('open'); }
+function closeModal(id) { $(id).classList.remove('open'); }
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('.modal').classList.remove('open')));
+document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => {
+  if (e.target === m && m.id !== 'setupModal' && m.id !== 'resultsModal') m.classList.remove('open');
+}));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  ['#durModal', '#settingsModal', '#statsModal'].forEach(closeModal);
+  if (stream) closeModal('#setupModal');
+  if (calibrating) setCalibrating(false);
+  if (editing) setEditing(false);
+});
+
+/* ============ Camera ============ */
+let stream = null, mirrored = false, camBusy = false;
+
+function cameraErrorMessage(err) {
+  const n = err && err.name;
+  if (n === 'NotAllowedError' || n === 'PermissionDeniedError')
+    return '<b>Camera permission was denied.</b> Allow camera access for this page in your browser\'s site settings (iPhone: Settings › Safari › Camera; Android Chrome: tap the icon left of the address bar › Permissions), then tap Start camera again.';
+  if (n === 'NotFoundError' || n === 'DevicesNotFoundError' || n === 'OverconstrainedError')
+    return '<b>No camera was found.</b> Check that this device has a camera and that no setting or privacy switch is disabling it.';
+  if (n === 'NotReadableError' || n === 'TrackStartError')
+    return '<b>The camera is busy.</b> Another app or browser tab may be using it. Close it and try again.';
+  if (n === 'SecurityError')
+    return '<b>The camera was blocked by security settings.</b> This page must be opened over https:// (or from localhost).';
+  return '<b>Couldn\'t start the camera.</b> ' + (n ? n + ': ' : '') + ((err && err.message) || 'Unknown error');
+}
+function showCamError(html) { const e = $('#camError'); e.innerHTML = html; e.classList.add('show'); openModal('#setupModal'); updateSetupButtons(); }
+function hideCamError() { $('#camError').classList.remove('show'); }
+
+function stopCamera() {
+  if (stream) { stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} }); }
+  stream = null; video.srcObject = null;
+}
+
+async function startCamera() {
+  if (camBusy) return false;
+  camBusy = true; hideCamError();
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showCamError(window.isSecureContext === false
+        ? '<b>The camera needs a secure page.</b> Open this file over https:// (for example GitHub Pages) or from localhost. Browsers block the camera on plain http:// pages and many file:// pages.'
+        : '<b>This browser doesn\'t support camera access.</b> Try a current version of Safari, Chrome or Firefox.');
+      return false;
+    }
+    const prevId = stream && stream.getVideoTracks()[0] ? stream.getVideoTracks()[0].getSettings().deviceId : null;
+    stopCamera();
+    let s;
+    try {
+      s = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: S.facing }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } }
+      });
+    } catch (err) {
+      // Retry once with no constraints (some devices reject the size/facing hints)
+      if (err && (err.name === 'OverconstrainedError' || err.name === 'NotReadableError')) {
+        try { s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); } catch (err2) { showCamError(cameraErrorMessage(err2)); return false; }
+      } else { showCamError(cameraErrorMessage(err)); return false; }
+    }
+    stream = s;
+    const track = stream.getVideoTracks()[0];
+    const st = (track && track.getSettings) ? track.getSettings() : {};
+    mirrored = (st.facingMode || S.facing) === 'user';
+    video.classList.toggle('mirror', mirrored);
+    if (prevId && st.deviceId && prevId === st.deviceId) toast('Only one camera is available');
+    track.addEventListener('ended', () => { if (stream && stream.getVideoTracks()[0] === track) { stream = null; updateStatus(true); showCamError('<b>The camera stopped.</b> It may have been disconnected or taken by another app. Tap Start camera to reconnect.'); } });
+    video.srcObject = stream;
+    await new Promise(res => { if (video.readyState >= 1) res(); else video.onloadedmetadata = () => res(); });
+    try { await video.play(); } catch (e) {}
+    setupProc(); layout();
+    ball.hasPos = false; ball.found = false; ball.lost = 999;
+    closeModal('#setupModal');
+    store.set('seenIntro', true);
+    keepAwake();
+    updateStatus(true);
+    if (!calib) setTimeout(() => { if (!calib && appState === 'idle') { setCalibrating(true); } }, 400);
+    return true;
+  } finally { camBusy = false; updateSetupButtons(); }
+}
+
+function updateSetupButtons() {
+  $('#startCamBtn').hidden = !!stream;
+  $('#closeSetupBtn').hidden = !stream;
+}
+
+/* Wake lock: keeps the screen on while practicing */
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !document.hidden && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && stream) keepAwake(); });
+
+/* ============ Layout ============ */
+let L = { x: 0, y: 0, w: 1, h: 1 };
+let PW = 160, PH = 120, lastVW = 0, lastVH = 0;
+let mask = null, labels = null, stack = null, maskImg = null, frame = null;
+
+function setupProc() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  if (vw >= vh) { PW = 160; PH = Math.max(1, Math.round(160 * vh / vw)); }
+  else { PH = 160; PW = Math.max(1, Math.round(160 * vw / vh)); }
+  proc.width = PW; proc.height = PH;
+  maskCanvas.width = PW; maskCanvas.height = PH;
+  const N = PW * PH;
+  mask = new Uint8Array(N); labels = new Int32Array(N); stack = new Int32Array(N);
+  maskImg = mctx.createImageData(PW, PH);
+  lastVW = vw; lastVH = vh;
+}
+
+function layout() {
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+  const sc = Math.min(sw / vw, sh / vh);
+  const w = vw * sc, h = vh * sc;
+  L = { x: (sw - w) / 2, y: (sh - h) / 2, w, h };
+  Object.assign(layer.style, { left: L.x + 'px', top: L.y + 'px', width: w + 'px', height: h + 'px' });
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  overlay.width = Math.max(1, Math.round(w * dpr));
+  overlay.height = Math.max(1, Math.round(h * dpr));
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 300));
+
+/* ============ Color helpers ============ */
+function rgb2hsv(r, g, b) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d) % 6; else if (max === g) h = (b - r) / d + 2; else h = (r - g) / d + 4;
+    h *= 60; if (h < 0) h += 360;
+  }
+  return [h, max === 0 ? 0 : d / max, max / 255];
+}
+function hsvCss(c) {
+  if (!c) return 'transparent';
+  const l = c.v * (1 - c.s / 2);
+  const sl = (l === 0 || l === 1) ? 0 : (c.v - l) / Math.min(l, 1 - l);
+  return `hsl(${c.h.toFixed(0)} ${(sl * 100).toFixed(0)}% ${(l * 100).toFixed(0)}%)`;
+}
+function thresholds() {
+  const k = S.sens / 100;
+  return { hTol: 6 + k * 40, sTol: 0.12 + k * 0.5, vTol: 0.18 + k * 0.55 };
+}
+
+/* ============ Calibration ============ */
+function sampleAt(nx, ny) {
+  if (!frame) { toast('Waiting for the camera…'); return; }
+  const d = frame.data;
+  let cx = Math.round(nx * PW - 0.5), cy = Math.round(ny * PH - 0.5);
+  // Forgive slightly-off taps: if the tapped pixel is dull, snap to the most colorful nearby spot
+  const satAt = (x, y) => { const p = (y * PW + x) * 4; const [, s, v] = rgb2hsv(d[p], d[p + 1], d[p + 2]); return v > 0.15 ? s : 0; };
+  if (cx >= 0 && cy >= 0 && cx < PW && cy < PH) {
+    const s0 = satAt(cx, cy); let bs = s0, bx = cx, by = cy; const SR = 7;
+    for (let y = Math.max(0, cy - SR); y <= Math.min(PH - 1, cy + SR); y++)
+      for (let x = Math.max(0, cx - SR); x <= Math.min(PW - 1, cx + SR); x++) {
+        if ((x - cx) ** 2 + (y - cy) ** 2 > SR * SR) continue;
+        const s = satAt(x, y); if (s > bs) { bs = s; bx = x; by = y; }
+      }
+    if (bs > s0 + 0.2) { cx = bx; cy = by; }
+  }
+  const R = 2;
+  const hs = [], ss = [], vs = [];
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+    if (dx * dx + dy * dy > R * R + 1) continue;
+    const x = cx + dx, y = cy + dy;
+    if (x < 0 || y < 0 || x >= PW || y >= PH) continue;
+    const p = (y * PW + x) * 4;
+    const [h, s, v] = rgb2hsv(d[p], d[p + 1], d[p + 2]);
+    hs.push([h, s]); ss.push(s); vs.push(v);
+  }
+  if (!ss.length) return;
+  // circular mean of hue, weighted by saturation
+  let sx = 0, sy = 0;
+  for (const [h, s] of hs) { const a = h * Math.PI / 180; sx += Math.cos(a) * (s + 0.01); sy += Math.sin(a) * (s + 0.01); }
+  let h = Math.atan2(sy, sx) * 180 / Math.PI; if (h < 0) h += 360;
+  const med = (arr) => { const a = arr.slice().sort((p, q) => p - q); return a[a.length >> 1]; };
+  calib = { h, s: med(ss), v: med(vs) };
+  store.set('calib', calib);
+  ball.hasPos = false;
+  setCalibrating(false);
+  updateCalUi();
+  let msg = `<span class="swatch" style="background:${hsvCss(calib)}"></span> Ball color locked`;
+  if (calib.s < 0.22) msg += ' (low saturation: a brighter ball will track better)';
+  toast(msg, 2800);
+}
+
+function updateCalUi() {
+  $('#calSwatch').style.background = calib ? hsvCss(calib) : 'transparent';
+  $('#calText').textContent = calib
+    ? `Hue ${calib.h.toFixed(0)}° · Sat ${(calib.s * 100).toFixed(0)}% · Bright ${(calib.v * 100).toFixed(0)}%`
+    : 'Not calibrated yet';
+}
+
+/* ============ Tracking ============ */
+const ball = { found: false, hasPos: false, x: .5, y: .5, r: 4, lost: 999 };
+
+function processFrame() {
+  pctx.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? PW : 0, 0);
+  pctx.drawImage(video, 0, 0, PW, PH);
+  pctx.setTransform(1, 0, 0, 1, 0, 0);
+  frame = pctx.getImageData(0, 0, PW, PH);
+  const d = frame.data, N = PW * PH;
+
+  if (!calib) { ball.found = false; ball.lost++; if (S.debug) mctx.clearRect(0, 0, PW, PH); return; }
+
+  const { hTol, sTol, vTol } = thresholds();
+  const ch = calib.h, cs = calib.s, cv = calib.v;
+  const chroma = cs >= 0.22;
+  const sMin = chroma ? Math.max(0.08, cs - sTol) : 0;
+  const sMax = chroma ? 1.01 : cs + sTol * 0.6;
+  const vMin = Math.max(0.04, cv - vTol), vMax = cv + vTol;
+
+  for (let i = 0, p = 0; i < N; i++, p += 4) {
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    const max = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    const min = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    const v = max / 255;
+    if (v < vMin || v > vMax) { mask[i] = 0; continue; }
+    const dd = max - min;
+    const s = max === 0 ? 0 : dd / max;
+    if (s < sMin || s > sMax) { mask[i] = 0; continue; }
+    if (chroma) {
+      if (dd === 0) { mask[i] = 0; continue; }
+      let h;
+      if (max === r) h = ((g - b) / dd) % 6; else if (max === g) h = (b - r) / dd + 2; else h = (r - g) / dd + 4;
+      h *= 60; if (h < 0) h += 360;
+      let hd = h > ch ? h - ch : ch - h; if (hd > 180) hd = 360 - hd;
+      if (hd > hTol) { mask[i] = 0; continue; }
+    }
+    mask[i] = 1;
+  }
+
+  // Connected components (4-connectivity), keep the largest
+  labels.fill(0);
+  let label = 0, best = null;
+  for (let i = 0; i < N; i++) {
+    if (mask[i] !== 1 || labels[i] !== 0) continue;
+    label++;
+    let sp = 0; stack[sp++] = i; labels[i] = label;
+    let cnt = 0, sx = 0, sy = 0, minx = PW, maxx = 0, miny = PH, maxy = 0;
+    while (sp > 0) {
+      const j = stack[--sp];
+      const x = j % PW, y = (j / PW) | 0;
+      cnt++; sx += x; sy += y;
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      let k;
+      if (x > 0) { k = j - 1; if (mask[k] === 1 && labels[k] === 0) { labels[k] = label; stack[sp++] = k; } }
+      if (x < PW - 1) { k = j + 1; if (mask[k] === 1 && labels[k] === 0) { labels[k] = label; stack[sp++] = k; } }
+      if (y > 0) { k = j - PW; if (mask[k] === 1 && labels[k] === 0) { labels[k] = label; stack[sp++] = k; } }
+      if (y < PH - 1) { k = j + PW; if (mask[k] === 1 && labels[k] === 0) { labels[k] = label; stack[sp++] = k; } }
+    }
+    if (!best || cnt > best.cnt) best = { label, cnt, sx, sy, minx, maxx, miny, maxy };
+  }
+
+  const ok = best && best.cnt >= S.minBlob;
+  if (ok) {
+    const nx = (best.sx / best.cnt + 0.5) / PW;
+    const ny = (best.sy / best.cnt + 0.5) / PH;
+    const nr = Math.max(best.maxx - best.minx + 1, best.maxy - best.miny + 1) / 2;
+    const a = 1 - (S.smooth / 100);   // EMA factor: 1 = raw, 0.1 = very smooth
+    if (!ball.hasPos || ball.lost > 8) { ball.x = nx; ball.y = ny; ball.r = nr; ball.hasPos = true; }
+    else { ball.x += a * (nx - ball.x); ball.y += a * (ny - ball.y); ball.r += a * (nr - ball.r); }
+    ball.lost = 0; ball.found = true;
+  } else {
+    ball.lost++;
+    if (ball.lost > LOST_FRAMES) ball.found = false;
+  }
+
+  if (S.debug) {
+    const md = maskImg.data;
+    const bl = ok ? best.label : -1;
+    for (let i = 0, p = 0; i < N; i++, p += 4) {
+      if (mask[i]) {
+        if (labels[i] === bl) { md[p] = 40; md[p + 1] = 255; md[p + 2] = 120; md[p + 3] = 235; }
+        else { md[p] = 255; md[p + 1] = 0; md[p + 2] = 200; md[p + 3] = 210; }
+      } else md[p + 3] = 0;
+    }
+    mctx.putImageData(maskImg, 0, 0);
+  }
+}
+
+function drawOverlay() {
+  octx.clearRect(0, 0, L.w, L.h);
+  if (!calib || !ball.hasPos) return;
+  const x = ball.x * L.w, y = ball.y * L.h;
+  const r = Math.max(12, ball.r * L.w / PW + 8);
+  if (ball.found) {
+    octx.lineWidth = 5; octx.strokeStyle = '#22c55e';
+    octx.shadowColor = 'rgba(0,0,0,.6)'; octx.shadowBlur = 6;
+    octx.beginPath(); octx.arc(x, y, r, 0, Math.PI * 2); octx.stroke();
+    octx.shadowBlur = 0; octx.fillStyle = '#fff';
+    octx.beginPath(); octx.arc(x, y, 4, 0, Math.PI * 2); octx.fill();
+  } else if (ball.lost < 90) {
+    octx.globalAlpha = Math.max(0.15, 1 - ball.lost / 90);
+    octx.setLineDash([8, 8]); octx.lineWidth = 3; octx.strokeStyle = '#ef4444';
+    octx.beginPath(); octx.arc(x, y, r, 0, Math.PI * 2); octx.stroke();
+    octx.setLineDash([]); octx.globalAlpha = 1;
+  }
+}
+
+let lastStatus = '';
+function updateStatus(force) {
+  let key, text;
+  if (!stream) { key = 'nocam'; text = 'Camera off'; }
+  else if (!calib) { key = 'nocal'; text = 'Calibrate ball color'; }
+  else if (ball.found) { key = 'found'; text = 'Ball tracked'; }
+  else { key = 'lost'; text = 'Ball not found'; }
+  if (!force && key === lastStatus) return;
+  lastStatus = key;
+  const el = $('#status'); el.className = key; $('#statusText').textContent = text;
+  const sub = $('#hudSub');
+  if (appState === 'running' || appState === 'countdown') updateHudSub();
+  else sub.textContent = '';
+}
+
+/* ============ Zones ============ */
+function buildZones() {
+  const saved = sanitizeObj(targets[S.drill]);
+  zones = DRILLS[S.drill].zones.map(z => {
+    const s = sanitizeObj(saved[z.id]);
+    const out = Object.assign({}, z);
+    ['x', 'y', 'w', 'h'].forEach(k => { if (typeof s[k] === 'number' && isFinite(s[k])) out[k] = s[k]; });
+    out.w = clamp(out.w, .04, 1); out.h = clamp(out.h, .04, 1);
+    out.x = clamp(out.x, 0, 1 - out.w); out.y = clamp(out.y, 0, 1 - out.h);
+    return out;
+  });
+  zonesEl.innerHTML = ''; zoneEls = {};
+  for (const z of zones) {
+    const el = document.createElement('div');
+    el.className = 'zone' + (z.line ? ' line' : '');
+    el.dataset.id = z.id;
+    if (z.label) { const s = document.createElement('span'); s.textContent = z.label; el.appendChild(s); }
+    const h = document.createElement('div'); h.className = 'handle'; el.appendChild(h);
+    zonesEl.appendChild(el); zoneEls[z.id] = el;
+    applyRect(el, z);
+  }
+  resetRuntime();
+}
+function applyRect(el, z) {
+  el.style.left = (z.x * 100) + '%'; el.style.top = (z.y * 100) + '%';
+  el.style.width = (z.w * 100) + '%'; el.style.height = (z.h * 100) + '%';
+}
+function saveTargets() {
+  const o = {};
+  for (const z of zones) o[z.id] = { x: +z.x.toFixed(4), y: +z.y.toFixed(4), w: +z.w.toFixed(4), h: +z.h.toFixed(4) };
+  targets[S.drill] = o; store.set('targets', targets);
+}
+function resetTargets() {
+  delete targets[S.drill]; store.set('targets', targets);
+  buildZones(); toast('Targets reset for ' + DRILLS[S.drill].name);
+}
+
+// Dragging / resizing
+let drag = null;
+zonesEl.addEventListener('pointerdown', (e) => {
+  if (!editing) return;
+  const el = e.target.closest('.zone'); if (!el) return;
+  e.preventDefault(); e.stopPropagation();
+  const z = zones.find(q => q.id === el.dataset.id); if (!z) return;
+  drag = { z, el, mode: e.target.classList.contains('handle') ? 'resize' : 'move', sx: e.clientX, sy: e.clientY, start: { x: z.x, y: z.y, w: z.w, h: z.h } };
+  try { el.setPointerCapture(e.pointerId); } catch (err) {}
+});
+window.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = (e.clientX - drag.sx) / L.w, dy = (e.clientY - drag.sy) / L.h;
+  const z = drag.z, s = drag.start;
+  if (drag.mode === 'move') { z.x = clamp(s.x + dx, 0, 1 - z.w); z.y = clamp(s.y + dy, 0, 1 - z.h); }
+  else { z.w = clamp(s.w + dx, .04, 1 - z.x); z.h = clamp(s.h + dy, .04, 1 - z.y); }
+  applyRect(drag.el, z);
+});
+const endDrag = () => { if (drag) { saveTargets(); drag = null; } };
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+
+// Calibration tap
+// Listen on the whole stage so nothing layered above the video can swallow the tap
+stage.addEventListener('pointerdown', (e) => {
+  if (!calibrating) return;
+  if (e.target.closest('button')) return;           // let the Cancel button work
+  const r = layer.getBoundingClientRect();
+  const nx = (e.clientX - r.left) / r.width, ny = (e.clientY - r.top) / r.height;
+  if (nx < 0 || ny < 0 || nx > 1 || ny > 1) { toast('Tap inside the camera picture'); return; }
+  e.preventDefault();
+  const m = $('#calMark');
+  m.style.left = e.clientX + 'px'; m.style.top = e.clientY + 'px';
+  m.classList.remove('show'); void m.offsetWidth; m.classList.add('show');
+  sampleAt(nx, ny);
+});
+
+function setCalibrating(on) {
+  if (on && !stream) { openModal('#setupModal'); return; }
+  calibrating = on;
+  if (on && editing) setEditing(false);
+  layer.classList.toggle('calibrating', on);
+  document.body.classList.toggle('calibrating', on);
+  $('#calBtn').classList.toggle('on', on);
+  $('#calBtn').textContent = on ? '✕ Cancel' : '🎯 Calibrate';
+  setHint(on ? 'Tap the ball on screen to sample its color' : '');
+}
+function setEditing(on) {
+  editing = on;
+  if (on && calibrating) setCalibrating(false);
+  document.body.classList.toggle('editing', on);
+  $('#editBtn').classList.toggle('on', on);
+  $('#editBtn').textContent = on ? '✓ Done' : '✥ Targets';
+  setHint(on ? 'Drag a target to move it · drag the blue dot to resize' : '');
+  if (!on) endDrag();
+}
+
+/* ============ Hit detection ============ */
+function resetRuntime() {
+  rt = { inside: {}, lastEnter: {}, lastZone: null, hitCount: 0, seqIdx: 0, side: 0, lastCross: 0 };
+  // Don't count a zone the ball is already sitting in
+  if (ball.found) {
+    for (const z of zones) rt.inside[z.id] = inZone(z, ball.x, ball.y, 0);
+    if (DRILLS[S.drill].mode === 'cross') rt.side = crossSide(zones[0], ball.x);
+  }
+}
+function inZone(z, x, y, m) { return x >= z.x - m && x <= z.x + z.w + m && y >= z.y - m && y <= z.y + z.h + m; }
+function crossSide(z, x) { return x < z.x ? -1 : (x > z.x + z.w ? 1 : 0); }
+
+function flash(id, cls) {
+  const el = zoneEls[id]; if (!el) return;
+  el.classList.remove('hit', 'miss'); void el.offsetWidth; el.classList.add(cls);
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove(cls), 260);
+}
+
+function handleHits(now) {
+  if (editing || !rt) return;
+  const d = DRILLS[S.drill], x = ball.x, y = ball.y;
+  if (d.mode === 'cross') {
+    const z = zones[0], side = crossSide(z, x);
+    if (side === 0) return;
+    if (rt.side === 0) { rt.side = side; return; }
+    if (side !== rt.side) {
+      rt.side = side;
+      if (now - rt.lastCross < S.cooldown) return;
+      rt.lastCross = now; flash(z.id, 'hit'); onRep(now);
+    }
+    return;
+  }
+  for (const z of zones) {
+    const wasIn = !!rt.inside[z.id];
+    const isIn = inZone(z, x, y, wasIn ? EXIT_MARGIN : 0);
+    rt.inside[z.id] = isIn;
+    if (isIn && !wasIn) onEnter(z, now);
+  }
+}
+
+function onEnter(z, now) {
+  const d = DRILLS[S.drill];
+  const last = rt.lastEnter[z.id] || 0;
+  rt.lastEnter[z.id] = now;
+  if (now - last < S.cooldown) return;      // same touch re-entering: ignore
+  if (d.mode === 'alternate') {
+    if (rt.lastZone === z.id) { flash(z.id, 'miss'); onMiss(); return; }
+    rt.lastZone = z.id; rt.hitCount++;
+    flash(z.id, 'hit');
+    if (rt.hitCount % 2 === 0) onRep(now);
+  } else if (d.mode === 'sequence') {
+    if (z.id !== d.seq[rt.seqIdx]) return;
+    flash(z.id, 'hit');
+    rt.seqIdx++;
+    if (rt.seqIdx >= d.seq.length) { rt.seqIdx = 0; onRep(now); }
+  }
+}
+
+function onRep(now) {
+  if (appState !== 'running' || !sess) return;
+  sess.reps++;
+  if (sess.lastRep && now - sess.lastRep > STREAK_GAP) sess.streak = 0;
+  sess.streak++; sess.lastRep = now;
+  if (sess.streak > sess.bestStreak) sess.bestStreak = sess.streak;
+  const el = $('#hudReps'); el.textContent = sess.reps;
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+  beep(880, 0.07, 0.28);
+}
+function onMiss() { if (appState === 'running' && sess) sess.streak = 0; }
+
+/* ============ Session ============ */
+function fmtTime(sec) { sec = Math.max(0, Math.ceil(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+function getPb(drill, dur) { const p = sanitizeObj(pbs[drill]); return typeof p[dur] === 'number' ? p[dur] : 0; }
+function updateHudSub() {
+  const pb = sess ? getPb(S.drill, sess.dur) : 0;
+  const ballTxt = ball.found ? '' : '<span class="lost">● ball not found</span>';
+  $('#hudSub').innerHTML = (pb ? 'PB ' + pb : '') + (pb && ballTxt ? ' · ' : '') + ballTxt;
+}
+
+function requestStart() {
+  if (!stream) { openModal('#setupModal'); return; }
+  if (!calib) { toast('Calibrate the ball color first'); setCalibrating(true); return; }
+  setEditing(false); setCalibrating(false);
+  const d = DRILLS[S.drill];
+  $('#durTitle').textContent = d.name;
+  $('#durDesc').textContent = d.desc;
+  const wrap = $('#durations'); wrap.innerHTML = '';
+  for (const dur of DURATIONS) {
+    const b = document.createElement('button');
+    b.className = 'btn' + (dur === S.duration ? ' primary' : '');
+    const pb = getPb(S.drill, dur);
+    b.innerHTML = `${dur}s<small>${pb ? 'PB ' + pb : 'No PB yet'}</small>`;
+    b.addEventListener('click', () => { S.duration = dur; saveSettings(); closeModal('#durModal'); beginCountdown(); });
+    wrap.appendChild(b);
+  }
+  openModal('#durModal');
+}
+
+function beginCountdown() {
+  initAudio();
+  sess = { dur: S.duration, cdStart: performance.now(), shown: null, reps: 0, streak: 0, bestStreak: 0, lastRep: 0, end: 0, lastSec: null };
+  appState = 'countdown';
+  document.body.classList.add('session');
+  $('#hudDrill').textContent = DRILLS[S.drill].name;
+  $('#hudReps').textContent = '0';
+  $('#hudTime').textContent = fmtTime(sess.dur);
+  $('#hudTime').classList.remove('low');
+  updateHudSub();
+  $('#countdown').classList.add('show');
+  keepAwake();
+}
+
+function showCountdown(text) { $('#countdown').innerHTML = '<span>' + text + '</span>'; }
+
+function updateSession(now) {
+  if (!sess) return;
+  if (appState === 'countdown') {
+    const n = 3 - Math.floor((now - sess.cdStart) / 1000);
+    if (n !== sess.shown) {
+      sess.shown = n;
+      if (n > 0) { showCountdown(n); beep(660, 0.12, 0.3); }
+      else {
+        showCountdown('GO!'); beep(1046, 0.3, 0.35);
+        appState = 'running';
+        sess.end = now + sess.dur * 1000;
+        resetRuntime();
+        setTimeout(() => { if (appState === 'running') $('#countdown').classList.remove('show'); }, 650);
+      }
+    }
+  } else if (appState === 'running') {
+    const left = (sess.end - now) / 1000;
+    const sec = Math.max(0, Math.ceil(left));
+    if (sec !== sess.lastSec) {
+      sess.lastSec = sec;
+      $('#hudTime').textContent = fmtTime(sec);
+      $('#hudTime').classList.toggle('low', sec <= 5);
+      if (sec > 0 && sec <= 3) beep(440, 0.08, 0.18, 'triangle');
+    }
+    if (left <= 0) finishSession();
+  }
+}
+
+function finishSession() {
+  appState = 'results';
+  document.body.classList.remove('session');
+  $('#countdown').classList.remove('show');
+  beep(988, 0.15, 0.3); setTimeout(() => beep(1318, 0.3, 0.3), 170);
+  const dur = sess.dur, reps = sess.reps;
+  const rpm = Math.round((reps * 60 / dur) * 10) / 10;
+  const prev = getPb(S.drill, dur);
+  const isPb = reps > prev && reps > 0;
+  if (isPb) { pbs[S.drill] = Object.assign({}, sanitizeObj(pbs[S.drill]), { [dur]: reps }); store.set('pbs', pbs); }
+  history.unshift({ t: Date.now(), drill: S.drill, dur, reps, rpm, streak: sess.bestStreak });
+  if (history.length > 200) history.length = 200;
+  store.set('history', history);
+
+  $('#resTitle').textContent = `${DRILLS[S.drill].name} · ${dur}s`;
+  $('#resReps').textContent = reps;
+  $('#resRpm').textContent = rpm.toFixed(1);
+  $('#resStreak').textContent = sess.bestStreak;
+  $('#pbBanner').classList.toggle('show', isPb);
+  $('#resPb').textContent = isPb
+    ? (prev ? `Previous best was ${prev} reps.` : 'First recorded session for this drill and duration.')
+    : `Personal best for ${dur}s: ${prev} reps.`;
+  openModal('#resultsModal');
+}
+
+function cancelSession() {
+  appState = 'idle'; sess = null;
+  document.body.classList.remove('session');
+  $('#countdown').classList.remove('show');
+  toast('Session stopped (not saved)');
+  updateStatus(true);
+}
+
+/* ============ Stats UI ============ */
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function renderStats() {
+  let h = '<table><thead><tr><th>Drill</th>' + DURATIONS.map(d => `<th>${d}s</th>`).join('') + '</tr></thead><tbody>';
+  for (const id of DRILL_ORDER) h += `<tr><td>${esc(DRILLS[id].name)}</td>` + DURATIONS.map(d => `<td>${getPb(id, d) || '–'}</td>`).join('') + '</tr>';
+  $('#pbTable').innerHTML = h + '</tbody></table>';
+  if (!history.length) { $('#histTable').innerHTML = '<div class="empty">No sessions yet.</div>'; return; }
+  let t = '<table><thead><tr><th>When</th><th>Drill</th><th>Time</th><th>Reps</th><th>/min</th><th>Streak</th></tr></thead><tbody>';
+  for (const s of history.slice(0, 50)) {
+    if (!s || typeof s !== 'object') continue;
+    const when = new Date(s.t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const name = DRILLS[s.drill] ? DRILLS[s.drill].name : s.drill;
+    t += `<tr><td>${esc(when)}</td><td>${esc(name)}</td><td>${esc(s.dur)}s</td><td>${esc(s.reps)}</td><td>${esc(Number(s.rpm).toFixed(1))}</td><td>${esc(s.streak)}</td></tr>`;
+  }
+  $('#histTable').innerHTML = t + '</tbody></table>';
+}
+
+/* ============ Drill picker ============ */
+function renderDrillChips() {
+  const wrap = $('#drills'); wrap.innerHTML = '';
+  for (const id of DRILL_ORDER) {
+    const b = document.createElement('button');
+    b.className = 'chip' + (id === S.drill ? ' active' : '');
+    b.textContent = DRILLS[id].name; b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', id === S.drill);
+    b.addEventListener('click', () => selectDrill(id, true));
+    wrap.appendChild(b);
+  }
+}
+function selectDrill(id, announce) {
+  if (appState === 'countdown' || appState === 'running') return;
+  S.drill = id; saveSettings();
+  renderDrillChips(); buildZones();
+  if (announce) toast(DRILLS[id].desc, 3500);
+}
+
+/* ============ Settings UI ============ */
+const sliders = [
+  ['sens', v => v],
+  ['minBlob', v => v + ' px'],
+  ['smooth', v => v + '%'],
+  ['cooldown', v => v + ' ms']
+];
+function initSettingsUi() {
+  for (const [key, fmt] of sliders) {
+    const inp = $('#' + key), out = $('#' + key + 'Out');
+    inp.value = S[key]; out.textContent = fmt(S[key]);
+    inp.addEventListener('input', () => { S[key] = Number(inp.value); out.textContent = fmt(S[key]); saveSettings(); });
+  }
+  const dbg = $('#debug'); dbg.checked = !!S.debug;
+  maskCanvas.style.display = S.debug ? 'block' : 'none';
+  dbg.addEventListener('change', () => { S.debug = dbg.checked; maskCanvas.style.display = S.debug ? 'block' : 'none'; if (!S.debug) mctx.clearRect(0, 0, PW, PH); saveSettings(); });
+  const th = $('#theme'); th.value = S.theme; applyTheme();
+  th.addEventListener('change', () => { S.theme = th.value; applyTheme(); saveSettings(); });
+  updateCalUi();
+}
+function applyTheme() {
+  if (S.theme === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', S.theme);
+}
+function updateMuteBtn() { const b = $('#muteBtn'); b.textContent = S.muted ? '🔇' : '🔊'; b.setAttribute('aria-label', S.muted ? 'Unmute' : 'Mute'); }
+
+/* ============ Wire up buttons ============ */
+$('#startCamBtn').addEventListener('click', () => { initAudio(); startCamera(); });
+$('#closeSetupBtn').addEventListener('click', () => closeModal('#setupModal'));
+$('#helpBtn').addEventListener('click', () => { $('#setupDetails').open = true; updateSetupButtons(); openModal('#setupModal'); });
+$('#flipBtn').addEventListener('click', async () => {
+  if (appState !== 'idle' && appState !== 'results') return;
+  S.facing = S.facing === 'user' ? 'environment' : 'user'; saveSettings();
+  const ok = await startCamera();
+  if (ok) toast(S.facing === 'user' ? 'Front camera (mirrored)' : 'Rear camera');
+});
+$('#muteBtn').addEventListener('click', () => { S.muted = !S.muted; saveSettings(); updateMuteBtn(); if (!S.muted) { initAudio(); beep(880, .06, .2); } });
+$('#statsBtn').addEventListener('click', () => { renderStats(); openModal('#statsModal'); });
+$('#settingsBtn').addEventListener('click', () => { updateCalUi(); openModal('#settingsModal'); });
+$('#calBtn').addEventListener('click', () => setCalibrating(!calibrating));
+$('#recalBtn').addEventListener('click', () => { closeModal('#settingsModal'); setCalibrating(true); });
+$('#editBtn').addEventListener('click', () => setEditing(!editing));
+$('#resetZonesBtn').addEventListener('click', resetTargets);
+$('#resetZonesBtn2').addEventListener('click', () => { resetTargets(); closeModal('#settingsModal'); });
+$('#startBtn').addEventListener('click', requestStart);
+$('#stopBtn').addEventListener('click', cancelSession);
+$('#resDoneBtn').addEventListener('click', () => { closeModal('#resultsModal'); appState = 'idle'; sess = null; updateStatus(true); });
+$('#resAgainBtn').addEventListener('click', () => { closeModal('#resultsModal'); beginCountdown(); });
+$('#clearHistBtn').addEventListener('click', () => {
+  let ok = true; try { ok = window.confirm('Delete all history and personal bests? This can\'t be undone.'); } catch (e) {}
+  if (!ok) return;
+  history = []; pbs = {}; store.set('history', history); store.set('pbs', pbs); renderStats(); toast('History cleared');
+});
+
+/* ============ Main loop ============ */
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (!stream || document.hidden || video.readyState < 2 || !video.videoWidth) { updateSession(now); return; }
+  if (video.videoWidth !== lastVW || video.videoHeight !== lastVH) { setupProc(); layout(); }
+  processFrame();
+  if (ball.found && ball.lost === 0) handleHits(now);
+  updateSession(now);
+  drawOverlay();
+  updateStatus(false);
+}
+
+/* ============ Init ============ */
+$('#storageNote').hidden = store.ok;
+$('#setupDetails').open = firstVisit;
+updateMuteBtn();
+initSettingsUi();
+renderDrillChips();
+layout();
+buildZones();
+updateSetupButtons();
+updateStatus(true);
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

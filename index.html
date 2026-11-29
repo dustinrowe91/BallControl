@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101214">
+<title>Ball Control</title>
+<style>
+:root{--bg:#101214;--ink:#f4f1ec;--mute:#a7a29b}
+*{box-sizing:border-box;margin:0}
+html,body{min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:900px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+h1{font-size:clamp(36px,8vw,56px);line-height:1.05;font-weight:900;letter-spacing:-.01em}
+.sub{color:var(--mute);margin-top:8px;max-width:58ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin-top:26px}
+a.sport{display:flex;flex-direction:column;justify-content:flex-end;min-height:260px;padding:22px;border-radius:22px;color:#fff;text-decoration:none;position:relative;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+a.sport:focus-visible,a.sport:hover{outline:3px solid #fff;outline-offset:3px}
+a.sport svg{position:absolute;right:-20px;top:-20px;width:190px;height:190px;opacity:.95}
+a.sport b{font-size:34px;line-height:1.05;font-weight:900;position:relative}
+a.sport span{position:relative;opacity:.92;margin-top:4px}
+.soccer{background:linear-gradient(160deg,#1f8a4c,#0d4d2a)}
+.hoops{background:linear-gradient(160deg,#ff7a1a,#9a3d08)}
+.tips{margin-top:28px;color:var(--mute);font-size:15px;display:grid;gap:6px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Ball Control</h1>
+  <p class="sub">Camera drills that count your reps. Prop your phone up, calibrate your ball's color, and go. Everything runs on your phone, and no video leaves it.</p>
+  <div class="grid">
+    <a class="sport soccer" href="soccer.html">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" fill="#fff"/><path d="M50 30l15 11-6 18H41l-6-18z" fill="#111"/><g stroke="#111" stroke-width="3" fill="none"><path d="M50 30V8M65 41l20-7M59 59l12 17M41 59L29 76M35 41l-20-7"/></g></svg>
+      <b>Soccer</b><span>Toe taps, side-to-side, inside-outside, free count</span>
+    </a>
+    <a class="sport hoops" href="basketball.html">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" fill="#ffb066"/><g fill="none" stroke="#3a1704" stroke-width="3"><path d="M6 50h88M50 6v88"/><path d="M19 19c14 13 14 49 0 62M81 19c-14 13-14 49 0 62"/></g></svg>
+      <b>Basketball</b><span>Pound it, crossover, target hunt, stay low</span>
+    </a>
+  </div>
+  <div class="tips">
+    <div>Use the front camera so you can watch the counter while you play.</div>
+    <div>Calibrate in the room you'll play in. Lighting changes how the ball's color looks.</div>
+  </div>
+</main>
+</body>
+</html>
